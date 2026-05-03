@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>نظام إدارة المبيعات المطور</title>
+    <script src="https://unpkg.com/html5-qrcode"></script>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: #f0f2f5;
+            margin: 0;
+            padding: 20px;
+            color: #333;
+        }
+        .container {
+            max-width: 600px;
+            margin: auto;
+            background: white;
+            padding: 25px;
+            border-radius: 15px;
+            box-shadow: 0 8px 20px rgba(0,0,0,0.1);
+        }
+        h2 { text-align: center; color: #1a73e8; }
+        
+        .main-actions {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 12px;
+            margin-bottom: 25px;
+        }
+
+        .btn {
+            border: none;
+            padding: 12px;
+            border-radius: 8px;
+            cursor: pointer;
+            font-weight: bold;
+            transition: 0.2s;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+        }
+        .btn-add { background: #34a853; color: white; grid-column: span 2; }
+        .btn-scan { background: #4285f4; color: white; }
+        .btn-file { background: #5f6368; color: white; }
+        .btn:hover { opacity: 0.9; }
+
+        .modal {
+            display: none;
+            position: fixed;
+            z-index: 100;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.6);
+        }
+        .modal-content {
+            background: white;
+            margin: 10% auto;
+            padding: 20px;
+            width: 85%;
+            max-width: 450px;
+            border-radius: 12px;
+        }
+
+        input {
+            width: 100%;
+            padding: 12px;
+            margin: 8px 0;
+            border: 1px solid #ddd;
+            border-radius: 6px;
+            box-sizing: border-box;
+        }
+
+        #reader { width: 100%; margin-top: 15px; border-radius: 10px; overflow: hidden; background: #fafafa; }
+
+        .result-area {
+            margin-top: 20px;
+            padding: 15px;
+            border: 2px solid #4285f4;
+            border-radius: 10px;
+            background: #f8f9fa;
+            display: none;
+            text-align: center;
+        }
+        .res-name { font-size: 20px; font-weight: bold; color: #1a73e8; }
+        .res-price { font-size: 24px; color: #d93025; margin: 10px 0; }
+
+        .hidden-file { display: none; }
+        
+        .hint {
+            background: #fff3cd;
+            padding: 10px;
+            border-radius: 6px;
+            font-size: 13px;
+            margin-top: 15px;
+            color: #856404;
+            border: 1px solid #ffeeba;
+        }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h2>📦 نظام المبيعات الذكي</h2>
+    
+    <div class="main-actions">
+        <button class="btn btn-add" onclick="toggleModal(true)">➕ إضافة منتج جديد</button>
+        <button class="btn btn-scan" onclick="startScanner('sale')">📷 مسح بالكاميرا</button>
+        <button class="btn btn-file" onclick="document.getElementById('file-sale').click()">📁 إرفاق صورة</button>
+    </div>
+
+    <input type="file" id="file-sale" class="hidden-file" accept="image/*" onchange="decodeImage(this, 'sale')">
+    
+    <div id="reader"></div>
+
+    <div id="resultArea" class="result-area">
+        <div class="res-name" id="resName"></div>
+        <div class="res-price" id="resPrice"></div>
+        <div style="display: flex; align-items: center; justify-content: center; gap: 10px;">
+            <label>الكمية: </label>
+            <input type="number" id="resQty" value="1" style="width: 70px;">
+        </div>
+    </div>
+
+    <div class="hint">
+        <b>💡 ملاحظة للصور:</b> إذا أرفقت صورة، تأكد أن الباركود يظهر <b>بالعرض (أفقي)</b> وليس بالطول لضمان القراءة.
+    </div>
+</div>
+
+<div id="addModal" class="modal">
+    <div class="modal-content">
+        <h3>📝 تسجيل منتج جديد</h3>
+        <input type="text" id="prodName" placeholder="اسم المنتج">
+        <input type="number" id="prodPrice" placeholder="السعر">
+        <input type="text" id="prodBarcode" placeholder="رقم الباركود (سيظهر هنا)">
+        
+        <div style="display: flex; gap: 8px;">
+            <button class="btn btn-scan" onclick="startScanner('add')" style="flex: 1;">📷 كاميرا</button>
+            <button class="btn btn-file" onclick="document.getElementById('file-add').click()" style="flex: 1;">📁 صورة</button>
+        </div>
+        
+        <input type="file" id="file-add" class="hidden-file" accept="image/*" onchange="decodeImage(this, 'add')">
+        
+        <button class="btn btn-add" onclick="saveProduct()" style="margin-top: 15px;">💾 حفظ في الذاكرة</button>
+        <button class="btn" onclick="toggleModal(false)" style="background: #eee; width: 100%; margin-top: 8px;">إلغاء</button>
+    </div>
+</div>
+
+<script>
+    let html5QrCode;
+    let currentMode = ''; 
+
+    function toggleModal(show) {
+        document.getElementById('addModal').style.display = show ? 'block' : 'none';
+        if (!show && html5QrCode) html5QrCode.stop().catch(() => {});
+    }
+
+    // تشغيل الكاميرا
+    async function startScanner(mode) {
+        currentMode = mode;
+        if (html5QrCode && html5QrCode.isScanning) await html5QrCode.stop();
+        
+        html5QrCode = new Html5Qrcode("reader");
+        html5QrCode.start({ facingMode: "environment" }, { fps: 10, qrbox: 250 }, onScanSuccess)
+        .catch(err => alert("تنبيه: الكاميرا تعمل فقط على روابط HTTPS الآمنة."));
+    }
+
+    // قراءة من صورة مرفقة
+    function decodeImage(input, mode) {
+        currentMode = mode;
+        if (!input.files || !input.files[0]) return;
+        
+        const file = input.files[0];
+        const scanner = new Html5Qrcode("reader");
+        
+        scanner.scanFile(file, true)
+        .then(decodedText => onScanSuccess(decodedText))
+        .catch(err => alert("لم نتمكن من القراءة: يرجى تصوير الباركود 'بالعرض' وبوضوح عالٍ."));
+    }
+
+    function onScanSuccess(decodedText) {
+        if (html5QrCode) {
+            html5QrCode.stop().catch(() => {});
+            document.getElementById('reader').innerHTML = "";
+        }
+
+        if (currentMode === 'add') {
+            document.getElementById('prodBarcode').value = decodedText;
+        } else {
+            searchProduct(decodedText);
+        }
+    }
+
+    function saveProduct() {
+        const name = document.getElementById('prodName').value;
+        const price = document.getElementById('prodPrice').value;
+        const barcode = document.getElementById('prodBarcode').value;
+
+        if (!name || !price || !barcode) return alert("يرجى إكمال جميع البيانات");
+
+        localStorage.setItem(barcode, JSON.stringify({name, price}));
+        alert("تم الحفظ بنجاح!");
+        toggleModal(false);
+    }
+
+    function searchProduct(barcode) {
+        const data = localStorage.getItem(barcode);
+        const resArea = document.getElementById('resultArea');
+
+        if (data) {
+            const product = JSON.parse(data);
+            resArea.style.display = 'block';
+            document.getElementById('resName').innerText = "المنتج: " + product.name;
+            document.getElementById('resPrice').innerText = "السعر: " + product.price + " دج";
+        } else {
+            resArea.style.display = 'none';
+            alert("عذراً! هذا الباركود غير مسجل: " + barcode);
+        }
+    }
+</script>
+
+</body>
+</html>
